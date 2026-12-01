@@ -3,6 +3,7 @@ import torch
 import os
 import pickle
 import numpy as np
+import pandas as pd
 import random
 import h5py
 import gc
@@ -69,33 +70,42 @@ class neural_loader(torch.utils.data.Dataset):
 
         print("Caching the image_ids, this will take a while...")
         self.image_data = None
-        all_keys = {}
-
         os.makedirs(arg_stuff.output_dir, exist_ok=True)
-        keys_path = os.path.join(arg_stuff.output_dir, 'all_keys.pkl')
+        keys_path = os.path.join(arg_stuff.output_dir, "all_keys.pkl")
+        if os.path.exists(keys_path):
+            with open(keys_path, "rb") as dict_saver:
+                all_keys = pickle.load(dict_saver)
+        else:
+            all_keys = {}
+
         ###### Extract testing set
-        if not os.path.exists(keys_path):
-            for subject in self.subject_id:
-                str_subject = str(subject)
-                neural_data = h5py.File(self.neural_activity_path.format(str_subject), 'r')
-                all_keys[str_subject] = [i for i in list(neural_data.keys()) if (not "mask" == i)]
-                neural_data.close()
-            with open(keys_path, "wb") as dict_saver:
-                pickle.dump(all_keys, dict_saver)
-        neural_data = None
-        with open(keys_path, "rb") as dict_saver:
-            all_keys = pickle.load(dict_saver)
+        self.experiment_dir = arg_stuff.experiment_dir
+        stim_info_path = os.path.join(self.experiment_dir, "nsd_stim_info_merged.csv")
+        stim_info = pd.read_csv(stim_info_path)
+        shared_coco_ids = set(stim_info.loc[stim_info["shared1000"], "cocoId"].astype(int))
+        for subject in self.subject_id:
+            str_subject = str(subject)
+            if str_subject not in all_keys:
+                with h5py.File(self.neural_activity_path.format(str_subject), 'r') as neural_data:
+                    all_keys[str_subject] = [ key for key in neural_data.keys() if key != "mask" ]
 
+        with open(keys_path, "wb") as dict_saver:
+            pickle.dump(all_keys, dict_saver)
 
-        testing_set = set.intersection(*[set(_) for _ in list(all_keys.values())]) #903 COCO ids
-        # print(len(testing_set))
-        # exit()
-        self.testing_set = sorted(testing_set)
+        subject_test_keys = [
+            {
+                key for key in all_keys[str(subject)]
+                if int(key) in shared_coco_ids
+            }
+            for subject in self.subject_id
+        ]
+        testing_set = set.intersection(*subject_test_keys)
+        self.testing_set = sorted(testing_set, key=int)
         self.complete_keys = all_keys
         for subject in self.subject_id:
             str_subject = str(subject)
             neural_data = h5py.File(self.neural_activity_path.format(str_subject), 'r')
-            self.all_keys[str_subject] = [i for i in list(neural_data.keys()) if ((not "mask" == i) and (not i in testing_set))]
+            self.all_keys[str_subject] = [ key for key in all_keys[str_subject] if key not in testing_set]
             self.num_stimulus[str_subject] = len(self.all_keys[str_subject])
             self.neural_sizes[str_subject] = np.sum(self.double_mask[int(subject)-1])
 
@@ -115,7 +125,9 @@ class neural_loader(torch.utils.data.Dataset):
             # Zero it out
             setattr(self, "subj_{}_neural_data".format(str_subject), None)
             # setattr(self, "subj_{}_image_data".format(str_subject), None)
-        self.all_subjects = sorted(list(self.all_keys.keys()))
+        self.all_subjects = sorted(str(subject) for subject in self.subject_id)
+        print("Training set sizes:", {subject: len(self.all_keys[subject]) for subject in self.all_subjects})
+        print("Testing set size:", len(self.testing_set))
 
     def __len__(self):
         # return total number of images

@@ -24,6 +24,7 @@ def data_paths(nsd_root, output_dir, checkpoint_root):
     return {
         'preprocessing_dir': preprocessing,
         'zscored_dir': zscored,
+        'experiment_dir': os.path.join(nsd_root, 'nsddata', 'experiments', 'nsd'),
         'beta_root': os.path.join(nsd_root, 'nsddata_betas', 'ppdata'),
         'roi_root': rois,
         'neural_activity_path': os.path.join(zscored, 'cortex_subj_{}.npy'),
