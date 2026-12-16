@@ -137,13 +137,7 @@ def train_net(other_args):
 
             # Projector prediction
             if other_args.projector == "downproject_split":
-                predicted = projector(
-                    features[0][0].float(),
-                    features[0][1].float(),
-                    features[0][2].float(),
-                    features[1].float(),
-                    subj_order,
-                )
+                predicted = projector(features[0][0].float(), features[0][1].float(), features[0][2].float(), features[1].float(), subj_order)
             else:
                 predicted = projector(features[0][0].float(), features[0][1].float(), features[1].float(), subj_order)
             loss = criterion(predicted, neural_data)
