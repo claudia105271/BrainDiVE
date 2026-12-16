@@ -176,19 +176,8 @@ for subject in all_subjects:
 
         def predict_voxels(image_features):
             if options.projector == "downproject_split":
-                return brain_model(
-                    image_features[0][0],
-                    image_features[0][1],
-                    image_features[0][2],
-                    image_features[1],
-                    [subject],
-                ).reshape(-1)
-            return brain_model(
-                image_features[0][0],
-                image_features[0][1],
-                image_features[1],
-                [subject],
-            ).reshape(-1)
+                return brain_model(image_features[0][0], image_features[0][1], image_features[0][2], image_features[1], [subject],).reshape(-1)
+            return brain_model(image_features[0][0], image_features[0][1], image_features[1], [subject],).reshape(-1)
 
         def loss_function_higher(image_input):
             image_features = backbone(image_input)
