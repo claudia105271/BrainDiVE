@@ -97,24 +97,46 @@ def calc_r2(y, pred):
     return out
 
 
-def save_hist(r2, split, n, outdir):
+def r2_metrics(r2):
     finite = r2[np.isfinite(r2)]
+    if finite.size == 0:
+        raise ValueError("No finite voxel-wise R² scores to summarize.")
+    return {
+        "mean": float(np.mean(finite)),
+        "median": float(np.median(finite)),
+        "std": float(np.std(finite)),
+        "positive_percent": float(100 * np.mean(finite > 0)),
+        "finite_voxels": int(finite.size),
+        "total_voxels": int(r2.size),
+    }
+
+
+def format_plot_title(config_name, split, n, metrics):
+    return (
+        f"{config_name} | Subject 1 {split} R² ({n} images)\n"
+        f"Mean={metrics['mean']:.4f} | Median={metrics['median']:.4f} | "
+        f"SD={metrics['std']:.4f} | >0={metrics['positive_percent']:.1f}% "
+        f"({metrics['finite_voxels']}/{metrics['total_voxels']} voxels)"
+    )
+
+
+def save_hist(r2, split, n, outdir, config_name, metrics):
     path = os.path.join(outdir, f"voxelwise_r2_histogram_nsd_{split}_{n}items.png")
     fig, ax = plt.subplots(figsize=(8, 5))
-    ax.hist(finite, bins=80)
+    ax.hist(r2[np.isfinite(r2)], bins=80)
     ax.axvline(0, linestyle="--", linewidth=1)
     ax.set_xlabel("R² per voxel")
     ax.set_ylabel("Number of voxels")
-    ax.set_title(f"Subject 1 {split} voxel-wise R² ({n} images)")
+    ax.set_title(format_plot_title(config_name, split, n, metrics))
     fig.tight_layout()
     fig.savefig(path, dpi=180, bbox_inches="tight")
     plt.close(fig)
     return path
 
 
-def save_voxel_cloud(r2, mask_path, split, n, outdir, vmax=0.5):
+def save_voxel_cloud(r2, mask_path, split, n, outdir, config_name, metrics, vmax=0.5):
     if not mask_path:
-        print("No --mask supplied; skipping spatial voxel map.")
+        print("No volume mask supplied; skipping spatial voxel map.")
         return
     with open(mask_path, "rb") as f:
         loaded_mask = pickle.load(f)
@@ -174,7 +196,7 @@ def save_voxel_cloud(r2, mask_path, split, n, outdir, vmax=0.5):
             spine.set_visible(False)
     cbar = fig.colorbar(sc, ax=fig.axes, fraction=0.025, pad=0.02)
     cbar.set_label("Test-set R²" if split == "test" else "R²")
-    fig.suptitle(f"Subject 1 voxel-wise R² — {split} set ({n} images)", y=1.02)
+    fig.suptitle(format_plot_title(config_name, split, n, metrics), y=1.02)
     fig.tight_layout()
     pngpath = os.path.join(outdir, f"voxelwise_r2_spatial_nsd_{split}_{n}items.png")
     fig.savefig(pngpath, dpi=220, bbox_inches="tight", facecolor="white")
@@ -188,18 +210,26 @@ def main():
     p = config.parser
     p.description = "Subject 1 voxel-wise R² and spatial plots."
     p.add_argument("--h5", default=None)
+    p.add_argument("--r2-output-dir", default=None,
+                   help="Directory for generated R² data and plots (defaults to the HDF5 directory)")
     p.add_argument("--nsd-csv", default=None)
     p.add_argument("--expdesign", default=None)
-    p.add_argument("--mask", default=None, help="shared volume mask pickle; if subject-first 4D/list, uses index 0 (Subject 1)")
     p.add_argument("--subject", default="1", help="Label only; this script expects the Subject 1 HDF5 by default")
     p.add_argument("--map-vmax", type=float, default=0.5, help="Upper R² color limit (default 0.5)")
     args = config.parse()
 
-    h5_path = Path(args.h5 or os.path.join(args.save_loc, 'eval', 'subject_1_neurips_split_VIT_last_fully_linear.h5py'))
+    h5_path = Path(
+        args.h5
+        or os.path.join(args.output_dir, "eval", "subject_1_neurips_split_VIT_last_fully_linear.h5py",)
+    )
     if not h5_path.exists():
         raise FileNotFoundError(f"Evaluation HDF5 not found: {h5_path}")
-    outdir = os.path.join(args.save_loc, 'eval')
+    outdir = args.r2_output_dir or str(h5_path.parent)
     os.makedirs(outdir, exist_ok=True)
+    prefix = "subject_1_neurips_split_VIT_last_fully_linear__"
+    config_name = h5_path.stem
+    if config_name.startswith(prefix):
+        config_name = config_name[len(prefix):]
 
     csv_path = locate_csv(args.nsd_root, args.nsd_csv)
     shared_ids, method, shared_rows = get_shared_ids(args.nsd_root, csv_path, args.expdesign)
@@ -235,20 +265,35 @@ def main():
                 raise ValueError(f"Ground truth {gt.shape} != prediction {pred.shape}")
             return gt, pred
 
-        y_train, p_train = load(train_ids)
-        y_test, p_test = load(test_ids)
+        splits = []
+        if train_ids:
+            splits.append(("train", *load(train_ids)))
+        if test_ids:
+            splits.append(("test", *load(test_ids)))
+        if not splits:
+            raise RuntimeError("No HDF5 stimulus pairs matched the requested splits.")
 
-    for split, y, pred in (("train", y_train, p_train), ("test", y_test, p_test)):
+    for split, y, pred in splits:
         r2 = calc_r2(y, pred)
+        metrics = r2_metrics(r2)
         r2path = os.path.join(outdir, f"voxelwise_r2_nsd_{split}_{len(y)}items.npy")
         np.save(r2path, r2)
-        finite = r2[np.isfinite(r2)]
         print(f"\n{split.upper()}: items={len(y)}, voxels={len(r2)}, "
-              f"mean R²={np.mean(finite):.4f}, median R²={np.median(finite):.4f}, "
-              f"positive={100*np.mean(finite > 0):.1f}%")
+              f"mean R²={metrics['mean']:.4f}, median R²={metrics['median']:.4f}, "
+              f"SD={metrics['std']:.4f}, positive={metrics['positive_percent']:.1f}% "
+              f"({metrics['finite_voxels']}/{metrics['total_voxels']} voxels)")
         print(f"Saved voxel scores: {r2path}")
-        print(f"Saved histogram: {save_hist(r2, split, len(y), outdir)}")
-        save_voxel_cloud(r2, args.mask, split, len(y), outdir, args.map_vmax)
+        print(f"Saved histogram: {save_hist(r2, split, len(y), outdir, config_name, metrics)}")
+        save_voxel_cloud(
+            r2,
+            args.volume_functional_path,
+            split,
+            len(y),
+            outdir,
+            config_name,
+            metrics,
+            args.map_vmax,
+        )
 
     print("\nDone.")
 

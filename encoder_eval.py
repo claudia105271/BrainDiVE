@@ -14,12 +14,13 @@ def test_net(rank, other_args):
     output_device = rank
     torch.cuda.set_device(rank)
     torch.backends.cudnn.benchmark = True
-    # other_args.subject_id = [1,2,3,4,5,6,7,8]
     dataset = neural_loader(other_args)
-    feature_extractor = model_vit.feature_extractor_vit()
+    extractor_choices = [3, 5, 9] if other_args.projector == "downproject_split" else [3, 5]
+    feature_extractor = model_vit.feature_extractor_vit(extractor_choices)
     feature_extractor.to(rank)
     feature_extractor.eval()
-    projector = model_vit.downproject_CLIP_split_linear(num_early_output=dataset.early_sizes, num_higher_output=dataset.higher_sizes)
+    projector_class = getattr(model_vit, other_args.projector)
+    projector = projector_class(num_early_output=dataset.early_sizes, num_higher_output=dataset.higher_sizes)
 
     if rank == 0:
         print("Dataloader requires {} batches".format(len(dataset.testing_set)))
@@ -77,7 +78,16 @@ def test_net(rank, other_args):
             image_data = data_stuff["image_data"][None].reshape(-1,3,224,224).to(output_device, non_blocking=True) # collapse along batch
             subj_order = data_stuff["subject_id"][None].reshape(-1).tolist() # collapse along batch
             features = feature_extractor(image_data)
-            predicted = ddp_projector(features[0][0], features[0][1], features[1], subj_order).reshape(-1)
+            if other_args.projector == "downproject_split":
+                predicted = ddp_projector(
+                    features[0][0],
+                    features[0][1],
+                    features[0][2],
+                    features[1],
+                    subj_order,
+                ).reshape(-1)
+            else:
+                predicted = ddp_projector(features[0][0], features[0][1], features[1], subj_order).reshape(-1)
             losses += criterion(predicted, neural_data)
             offset += 1.0
             file.create_dataset("{}_gt".format(dataset.eval_key),data=neural_data.cpu().numpy().astype(np.single))
@@ -92,9 +102,11 @@ if __name__ == '__main__':
         [str(int(subject)) for subject in cur_args.subject_id]
     )
     exp_name = "subject_{}_neurips_split_VIT_last_fully_linear"
+    if cur_args.run_label:
+        exp_name = exp_name + "__" + cur_args.run_label
     cur_args.exp_name = exp_name.format("-".join(cur_args.subject_id))
 
-    cur_args.checkpoint_path = cur_args.checkpoint_path.format(cur_args.subject_id[0], cur_args.subject_id[0])
+    cur_args.checkpoint_path = os.path.join(cur_args.output_dir, cur_args.exp_name)
     print("Loading checkpoint from {}".format(cur_args.checkpoint_path)) 
     world_size = cur_args.gpus
     test_net(0,cur_args)

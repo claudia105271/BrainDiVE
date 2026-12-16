@@ -31,24 +31,22 @@ def train_net(other_args):
 
     neural_dataloader = torch.utils.data.DataLoader(
         dataset,
-        batch_size=other_args.batch_size,
-        shuffle=True,
-        num_workers=4,
-        worker_init_fn=worker_init_fn,
-        persistent_workers=True,
-        drop_last=False
+        batch_size=other_args.batch_size, shuffle=True, num_workers=4,
+        worker_init_fn=worker_init_fn, persistent_workers=True, drop_last=False
     )
 
     print(dataset.early_sizes, dataset.higher_sizes, "SIZES")
     print("Dataloader requires {} batches".format(len(neural_dataloader)))
 
     # Feature extractor
-    feature_extractor = model_vit.feature_extractor_vit([3, 5])
+    extractor_choices = [3, 5, 9] if other_args.projector == "downproject_split" else [3, 5]
+    feature_extractor = model_vit.feature_extractor_vit(extractor_choices)
     feature_extractor.to(device)
     feature_extractor.eval()
 
     # Projector
-    projector = model_vit.downproject_CLIP_split_linear(num_early_output=dataset.early_sizes, num_higher_output=dataset.higher_sizes)
+    projector_class = getattr(model_vit, other_args.projector)
+    projector = projector_class(num_early_output=dataset.early_sizes, num_higher_output=dataset.higher_sizes)
     projector = projector.to(device)
     projector.train()
 
@@ -103,11 +101,15 @@ def train_net(other_args):
         else:
             no_decay.append(m)
 
+    higher_decay = 2e-2 if other_args.use_decay else 0.0
+    other_decay = 1.5e-2 if other_args.use_decay else 0.0
     optimizer = torch.optim.AdamW([
-        {'params': decay, 'lr': other_args.lr_init, 'weight_decay': 2e-2},
-        {'params': no_decay, 'lr': other_args.lr_init, 'weight_decay': 1.5e-2}], lr=other_args.lr_init, weight_decay=1.5e-2) 
+        {'params': decay, 'lr': other_args.lr_init, 'weight_decay': higher_decay},
+        {'params': no_decay, 'lr': other_args.lr_init, 'weight_decay': other_decay}],
+        lr=other_args.lr_init, weight_decay=other_decay)
 
-    print("USING AdamW with dropout double variant, DROP CONV, big decay")
+    print("USING AdamW with decay {} (higher={}, other={})".format(
+        "enabled" if other_args.use_decay else "disabled", higher_decay, other_decay))
 
     if load_opt:
         print("Loading optimizer")
@@ -134,7 +136,16 @@ def train_net(other_args):
                     features = feature_extractor(shuffle_shift(image_data)+torch.randn_like(image_data)*0.05)     
 
             # Projector prediction
-            predicted = projector(features[0][0].float(), features[0][1].float(), features[1].float(), subj_order)
+            if other_args.projector == "downproject_split":
+                predicted = projector(
+                    features[0][0].float(),
+                    features[0][1].float(),
+                    features[0][2].float(),
+                    features[1].float(),
+                    subj_order,
+                )
+            else:
+                predicted = projector(features[0][0].float(), features[0][1].float(), features[1].float(), subj_order)
             loss = criterion(predicted, neural_data)
             loss.backward()
             optimizer.step()
@@ -166,6 +177,8 @@ if __name__ == '__main__':
 
     cur_args = Options().parse()
     cur_args.exp_name = "subject_{}_neurips_split_VIT_last_fully_linear"
+    if cur_args.run_label:
+        cur_args.exp_name = cur_args.exp_name + "__" + cur_args.run_label
     exp_name = cur_args.exp_name
     if len(cur_args.subject_id[0]) > 1:
 
