@@ -1,0 +1,38 @@
+{
+  "default": "openclip_vit_b_laion2b",
+  "feature_extractors": {
+    "openclip_vit_b_laion2b": {
+      "timm_model_name": "vit_base_patch16_clip_224.laion2b",
+      "pretrained": true,
+      "input_size": 224,
+      "patch_size": 16,
+      "embedding_dim": 768,
+      "choices": [3, 5],
+      "facet": "key"
+    }
+  },
+  "projectors": {
+    "downproject_split": {
+      "description": "Three-level CLIP feature projection",
+      "forward_inputs": ["first_layer", "second_layer", "third_layer", "last_layer", "key_order"]
+    },
+    "downproject_CLIP": {
+      "description": "Early CLIP features plus the global CLIP embedding",
+      "forward_inputs": ["first_layer", "second_layer", "last_layer", "key_order"]
+    },
+    "downproject_CLIP_split": {
+      "description": "Split early and higher visual projection",
+      "forward_inputs": ["first_layer", "second_layer", "last_layer", "key_order"]
+    },
+    "downproject_CLIP_split_linear": {
+      "description": "Split projection with a direct linear higher-cortex output",
+      "forward_inputs": ["first_layer", "second_layer", "last_layer", "key_order"],
+      "default": true
+    }
+  },
+  "default_projector": "downproject_CLIP_split_linear",
+  "image_preprocessing": {
+    "mean": [0.48145466, 0.4578275, 0.40821073],
+    "std": [0.26862954, 0.26130254, 0.27577711]
+  }
+}
