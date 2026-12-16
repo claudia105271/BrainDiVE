@@ -1,4 +1,5 @@
 import os
+import glob
 import torch
 import numpy as np
 import pickle
@@ -12,12 +13,13 @@ from data_maker.options import Options, load_from_nii
 from brain_guide_pipeline import mypipelineSAG
 
 options = Options().parse()
-NUM_TO_GENERATE = 5
+NUM_TO_GENERATE = 40
 all_subjects = list(options.subjects)
 
 print("Creating CLIP ViT")
 # backbone = timm.create_model('vit_base_patch16_clip_224.laion2b', pretrained=True)
-backbone = model_vit.feature_extractor_vit()
+extractor_choices = [3, 5, 9] if options.projector == "downproject_split" else [3, 5]
+backbone = model_vit.feature_extractor_vit(extractor_choices)
 backbone.eval()
 backbone.cuda()
 assert not backbone.training
@@ -62,8 +64,20 @@ for subject in all_subjects:
     early_vis_mask = torch.from_numpy(early_visual[volume_functional_mask]).bool()
     higher_vis_mask = torch.from_numpy(np.logical_not(early_visual)[volume_functional_mask]).bool()
 
-    brain_model = model_vit.downproject_CLIP_split_linear(num_early_output=early_sizes, num_higher_output=higher_sizes)
-    weights = torch.load(options.checkpoint_path.format(subject))
+    projector_class = getattr(model_vit, options.projector)
+    brain_model = projector_class(num_early_output=early_sizes, num_higher_output=higher_sizes)
+    checkpoint_name = "subject_{}_neurips_split_VIT_last_fully_linear".format(subject)
+    if options.run_label:
+        checkpoint_name += "__" + options.run_label
+        checkpoint_dir = os.path.join(options.output_dir, checkpoint_name)
+    else:
+        checkpoint_dir = options.checkpoint_path.format(subject, subject)
+    checkpoint_files = sorted(glob.glob(os.path.join(checkpoint_dir, "*.chkpt")))
+    if not checkpoint_files:
+        raise FileNotFoundError("No encoder checkpoints found in {}".format(checkpoint_dir))
+    checkpoint_path = checkpoint_files[-1]
+    print("Loading encoder checkpoint {}".format(checkpoint_path))
+    weights = torch.load(checkpoint_path, map_location="cpu")
 
     brain_model.load_state_dict(weights["network"], strict=True)
     brain_model.cuda()
@@ -160,23 +174,37 @@ for subject in all_subjects:
         region_mask_flat = region_mask[volume_functional_mask]
         mask_tensor = torch.from_numpy(region_mask_flat).bool().to("cuda")
 
+        def predict_voxels(image_features):
+            if options.projector == "downproject_split":
+                return brain_model(
+                    image_features[0][0],
+                    image_features[0][1],
+                    image_features[0][2],
+                    image_features[1],
+                    [subject],
+                ).reshape(-1)
+            return brain_model(
+                image_features[0][0],
+                image_features[0][1],
+                image_features[1],
+                [subject],
+            ).reshape(-1)
+
         def loss_function_higher(image_input):
             image_features = backbone(image_input)
-            predicted_voxels_higher = brain_model.forward_higher(image_features[0][0], image_features[0][1], image_features[1], [subject]).reshape(-1)
+            predicted_voxels_higher = predict_voxels(image_features)[early_size:]
             pred_response = torch.zeros(higher_vis_mask.shape).float().to("cuda")
-            # pred_response[early_vis_mask] = torch.zeros(torch.sum(early_vis_mask)).float().to("cuda")
             pred_response[higher_vis_mask] = predicted_voxels_higher
             return -torch.mean(pred_response[mask_tensor])
 
         def loss_function_early(image_input):
             image_features = backbone(image_input)
-            predicted_voxels_early = brain_model.forward_early(image_features[0][0], image_features[0][1], image_features[1], [subject]).reshape(-1)
+            predicted_voxels_early = predict_voxels(image_features)[:early_size]
             pred_response = torch.zeros(higher_vis_mask.shape).float().to("cuda")
             pred_response[early_vis_mask] = predicted_voxels_early
-            # pred_response[higher_vis_mask] = torch.zeros(torch.sum(higher_vis_mask)).to("cuda")
             return -torch.mean(pred_response[mask_tensor])
 
-        output_dir = os.path.join(options.save_loc, 'diffusion')
+        output_dir = os.path.join(options.output_dir, 'diffusion')
         current_folder = os.path.join(output_dir, "S{}".format(subject), region + "_all_t2")
         os.makedirs(current_folder, exist_ok=True)
 

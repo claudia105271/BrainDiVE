@@ -3,11 +3,14 @@ import os
 import nibabel as nib
 import numpy as np
 from numpy.typing import DTypeLike
-
-output_dir = "/mnt/lexar/BrainDiVE/results"
-nsd_root = "/mnt/lexar/NSD"
-coco_root = "/mnt/lexar/COCO"
-checkpoint_root = "/mnt/lexar/braindive_encoder_weights"
+output_dir = r"D:\BrainDiVE\results"
+nsd_root = r"D:\NSD"
+coco_root = r"D:\COCO"
+checkpoint_root = r"D:\braindive_encoder_weights"
+#output_dir = "/mnt/lexar/BrainDiVE/results"
+#nsd_root = "/mnt/lexar/NSD"
+#coco_root = "/mnt/lexar/COCO"
+#checkpoint_root = "/mnt/lexar/braindive_encoder_weights"
 subjects = [1]
 all_subjects = list(range(1, 9))
 
@@ -61,6 +64,15 @@ class Options:
         self.parser.add_argument('--batch_size', default=64, type=int)
         self.parser.add_argument('--lr_init', default=3e-4, type=float)
         self.parser.add_argument('--lr_decay', default=5e-1, type=float)
+        self.parser.add_argument('--projector', default='downproject_CLIP_split_linear',
+                                 choices=[
+                                     'downproject_split',
+                                     'downproject_CLIP',
+                                     'downproject_CLIP_split',
+                                     'downproject_CLIP_split_linear',
+                                 ])
+        self.parser.add_argument('--use-decay', dest='use_decay', default=1, type=bool_flag)
+        self.parser.add_argument('--run-label', dest='run_label', default=None)
 
     def parse(self):
         args = self.parser.parse_args()
