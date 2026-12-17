@@ -64,10 +64,7 @@ def test_net(rank, other_args):
     offset = 0.0
     output_dir = os.path.join(other_args.output_dir, "eval")
     os.makedirs(output_dir, exist_ok=True)
-    output_path = os.path.join(
-        output_dir,
-        "{}.h5py".format(os.path.basename(other_args.checkpoint_path)),
-    )
+    output_path = os.path.join(output_dir, "{}.h5py".format(os.path.basename(other_args.checkpoint_path)))
     if os.path.exists(output_path):
         raise FileExistsError(f"Evaluation output already exists: {output_path}")
     print("Saving to {}".format(output_path))

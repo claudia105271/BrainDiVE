@@ -47,11 +47,7 @@ def bool_flag(value):
 def checkpoint_dir_name(subjects, projector, use_decay):
     subject_ids = "-".join(sorted(str(int(subject)) for subject in subjects))
     decay_label = "decay" if use_decay else "no_decay"
-    return "subject_{}_neurips_split_VIT_last_fully_linear__{}_{}".format(
-        subject_ids,
-        projector,
-        decay_label,
-    )
+    return "subject_{}_neurips_split_VIT_last_fully_linear__{}_{}".format(subject_ids, projector, decay_label)
 
 
 class Options:
