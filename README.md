@@ -33,11 +33,8 @@ The reference ARM64 environment is an NVIDIA Jetson AGX Xavier:
 - NVIDIA Carmel 8-core 64-bit ARM CPU
 - 512 CUDA cores, Volta architecture
 - 64 Tensor Cores
-- 16--64 GB shared memory
 - Ubuntu 20.04.6 LTS
 - NVIDIA L4T R35.6.5
-- CUDA 11.4 and the Jetson L4T driver stack
-- ARM64 / AArch64
 
 The package versions in `requirements.txt` target Python 3.8.10 on ARM64. A different platform may require a platform-specific PyTorch wheel and compatible package versions.
 
