@@ -109,7 +109,6 @@ for subject in all_subjects:
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
     pipe2 = pipe.to("cuda")
 
-    # regions = ["RSC", "PPA", "OPA", "FFA", "OFA"]
     regions = list(options.regions)
     random.seed(os.urandom(5))
     random.shuffle(regions)
@@ -118,7 +117,7 @@ for subject in all_subjects:
                        "bodies": "floc_bodiestval.nii.gz",
                        "words": "floc_charactertsval.nii.gz",
                        "food": "floc_placestval.nii.gz"}
-    # shuffle here to avoid slurm collision
+
     for region in regions:
         print("Starting S{} {}".format(subject, region))
 
