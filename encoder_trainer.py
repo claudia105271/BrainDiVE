@@ -54,17 +54,13 @@ def train_net(other_args):
 
     # Resume checkpoint
     start_epoch = 1
-    loaded_weights = False
     load_opt = False
     weights = None
 
     if other_args.resume:
-
-        if not os.path.isdir(other_args.exp_dir):
-            print("Missing save dir, exiting")
-            return 1
-
-        current_files = sorted(f for f in os.listdir(other_args.exp_dir) if f.endswith(".chkpt"))
+        if not os.path.isdir(other_args.checkpoint_path):
+            raise FileNotFoundError("Cannot resume: checkpoint directory does not exist: {}".format(other_args.checkpoint_path))
+        current_files = sorted(f for f in os.listdir(other_args.checkpoint_path) if f.endswith(".chkpt"))
 
         if len(current_files) > 0:
 
@@ -77,17 +73,16 @@ def train_net(other_args):
                 print("Training already completed.")
                 return 1
 
-            weight_loc = os.path.join(other_args.exp_dir, latest)
+            weight_loc = os.path.join(other_args.checkpoint_path, latest)
             weights = torch.load(weight_loc, map_location="cpu", weights_only=False)
             print("Checkpoint loaded {}".format(weight_loc))
 
             projector.load_state_dict(weights["network"])
-            loaded_weights = True
             if "opt" in weights:
                 load_opt = True
 
-        if loaded_weights is False:
-            raise RuntimeError("Resume indicated, but no checkpoint weights found!")
+        if weights is None:
+            raise FileNotFoundError("Cannot resume: no checkpoints found in {}".format(other_args.checkpoint_path))
 
     criterion = torch.nn.MSELoss()
     decay = []
@@ -149,7 +144,8 @@ def train_net(other_args):
 
         # Epoch statistics
         avg_loss = total_losses / max(cur_iter, 1)
-        print("{}: Ending epoch {}, loss {}, time {}, lr {}".format(other_args.exp_name, epoch, avg_loss, time() - old_time, new_lrate))
+        print("{}: Ending epoch {}, loss {}, time {}, lr {}".format(
+            other_args.checkpoint_path, epoch, avg_loss, time() - old_time, new_lrate,))
         old_time = time()
 
         # Save checkpoint
@@ -160,40 +156,21 @@ def train_net(other_args):
                 "network": projector.state_dict(),
                 "opt": optimizer.state_dict()
             }
-            torch.save(save_dict, os.path.join(other_args.exp_dir, save_name))
+            torch.save(save_dict, os.path.join(other_args.checkpoint_path, save_name))
             print("Saved checkpoint:", save_name)
 
-    print("Wrapping up training {}".format(other_args.exp_name))
+    print("Wrapping up training {}".format(other_args.checkpoint_path))
     return 1
 
 
 if __name__ == '__main__':
-
-    cur_args = Options().parse()
-    cur_args.exp_name = "subject_{}_neurips_split_VIT_last_fully_linear"
-    if cur_args.run_label:
-        cur_args.exp_name = cur_args.exp_name + "__" + cur_args.run_label
-    exp_name = cur_args.exp_name
-    if len(cur_args.subject_id[0]) > 1:
-
-        cur_args.subject_id = sorted([
-            str(int(sbjid))
-            for sbjid in cur_args.subject_id[0].split(",")
-        ])
-
-    exp_name_filled = exp_name.format("-".join(cur_args.subject_id))
-    cur_args.exp_name = exp_name_filled
-
-    if not os.path.isdir(cur_args.output_dir):
-        print("Save directory {} does not exist, creating...".format(cur_args.output_dir))
-        os.mkdir(cur_args.output_dir)
-
-    exp_dir = os.path.join(cur_args.output_dir, exp_name_filled)
-    cur_args.exp_dir = exp_dir
-    print("Experiment directory is {}".format(exp_dir))
-
-    if not os.path.isdir(exp_dir):
-        os.mkdir(exp_dir)
+    options = Options()
+    options.parser.add_argument("--resume", action="store_true")
+    cur_args = options.parse()
+    if len(cur_args.subjects) != 1:
+        raise ValueError("Checkpoint path resolution currently supports one subject")
+    print("Checkpoint directory is {}".format(cur_args.checkpoint_path))
+    os.makedirs(cur_args.checkpoint_path, exist_ok=True)
 
     train_net(cur_args)
 
