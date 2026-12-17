@@ -12,7 +12,14 @@ from diffusers import DPMSolverMultistepScheduler
 from data_maker.options import Options, load_from_nii
 from brain_guide_pipeline import mypipelineSAG
 
-options = Options().parse()
+options_config = Options()
+options_config.parser.add_argument(
+    "--regions",
+    nargs="+",
+    choices=["RSC", "PPA", "OPA", "FFA", "OFA"],
+    default=["PPA", "FFA"],
+)
+options = options_config.parse()
 NUM_TO_GENERATE = 40
 all_subjects = list(options.subjects)
 
@@ -66,15 +73,11 @@ for subject in all_subjects:
 
     projector_class = getattr(model_vit, options.projector)
     brain_model = projector_class(num_early_output=early_sizes, num_higher_output=higher_sizes)
-    checkpoint_name = "subject_{}_neurips_split_VIT_last_fully_linear".format(subject)
-    if options.run_label:
-        checkpoint_name += "__" + options.run_label
-        checkpoint_dir = os.path.join(options.output_dir, checkpoint_name)
-    else:
-        checkpoint_dir = options.checkpoint_path.format(subject, subject)
-    checkpoint_files = sorted(glob.glob(os.path.join(checkpoint_dir, "*.chkpt")))
+
+    checkpoint_files = sorted(glob.glob(os.path.join(options.checkpoint_path, "*.chkpt")))
     if not checkpoint_files:
-        raise FileNotFoundError("No encoder checkpoints found in {}".format(checkpoint_dir))
+        raise FileNotFoundError("No encoder checkpoints found in {}".format(options.checkpoint_path))
+
     checkpoint_path = checkpoint_files[-1]
     print("Loading encoder checkpoint {}".format(checkpoint_path))
     weights = torch.load(checkpoint_path, map_location="cpu")
@@ -106,8 +109,7 @@ for subject in all_subjects:
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
     pipe2 = pipe.to("cuda")
 
-    # regions = ["RSC", "PPA", "OPA", "FFA", "OFA"]
-    regions = ["PPA", "FFA"]
+    regions = list(options.regions)
     random.seed(os.urandom(5))
     random.shuffle(regions)
     tstat_file_list = {"faces": "floc_facestval.nii.gz",
@@ -115,7 +117,7 @@ for subject in all_subjects:
                        "bodies": "floc_bodiestval.nii.gz",
                        "words": "floc_charactertsval.nii.gz",
                        "food": "floc_placestval.nii.gz"}
-    # shuffle here to avoid slurm collision
+
     for region in regions:
         print("Starting S{} {}".format(subject, region))
 
@@ -193,7 +195,7 @@ for subject in all_subjects:
             pred_response[early_vis_mask] = predicted_voxels_early
             return -torch.mean(pred_response[mask_tensor])
 
-        output_dir = os.path.join(options.output_dir, 'diffusion')
+        output_dir = os.path.join(options.output_dir, options.projector, "diffusion")
         current_folder = os.path.join(output_dir, "S{}".format(subject), region + "_all_t2")
         os.makedirs(current_folder, exist_ok=True)
 

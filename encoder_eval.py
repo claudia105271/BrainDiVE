@@ -64,9 +64,11 @@ def test_net(rank, other_args):
     offset = 0.0
     output_dir = os.path.join(other_args.output_dir, "eval")
     os.makedirs(output_dir, exist_ok=True)
-    output_path = os.path.join(output_dir, "{}.h5py".format(other_args.exp_name))
+    output_path = os.path.join(output_dir, "{}.h5py".format(os.path.basename(other_args.checkpoint_path)))
+    if os.path.exists(output_path):
+        raise FileExistsError(f"Evaluation output already exists: {output_path}")
     print("Saving to {}".format(output_path))
-    file = h5py.File(output_path, "w")
+    file = h5py.File(output_path, "x")
 
     with torch.no_grad():
         print("Total {} for testing".format(len(dataset.testing_set)))
@@ -79,13 +81,7 @@ def test_net(rank, other_args):
             subj_order = data_stuff["subject_id"][None].reshape(-1).tolist() # collapse along batch
             features = feature_extractor(image_data)
             if other_args.projector == "downproject_split":
-                predicted = ddp_projector(
-                    features[0][0],
-                    features[0][1],
-                    features[0][2],
-                    features[1],
-                    subj_order,
-                ).reshape(-1)
+                predicted = ddp_projector(features[0][0], features[0][1], features[0][2], features[1], subj_order).reshape(-1)
             else:
                 predicted = ddp_projector(features[0][0], features[0][1], features[1], subj_order).reshape(-1)
             losses += criterion(predicted, neural_data)
@@ -98,15 +94,8 @@ def test_net(rank, other_args):
 
 if __name__ == '__main__':
     cur_args = Options().parse()
-    cur_args.subject_id = sorted(
-        [str(int(subject)) for subject in cur_args.subject_id]
-    )
-    exp_name = "subject_{}_neurips_split_VIT_last_fully_linear"
-    if cur_args.run_label:
-        exp_name = exp_name + "__" + cur_args.run_label
-    cur_args.exp_name = exp_name.format("-".join(cur_args.subject_id))
-
-    cur_args.checkpoint_path = os.path.join(cur_args.output_dir, cur_args.exp_name)
-    print("Loading checkpoint from {}".format(cur_args.checkpoint_path)) 
+    if len(cur_args.subjects) != 1:
+        raise ValueError("Checkpoint path resolution currently supports one subject")
+    print("Loading checkpoint from {}".format(cur_args.checkpoint_path))
     world_size = cur_args.gpus
     test_net(0,cur_args)
