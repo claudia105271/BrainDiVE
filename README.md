@@ -203,7 +203,7 @@ python rank_encoder_activations.py \
   --diffusion-evaluation
 ```
 
-The scripts save predicted beta vectors, ROI score tables, rankings, and top-10 images. Evaluation fails if its dedicated output already exists, so existing results are never overwritten. Add `--resume` to the training command to continue from the latest checkpoint.
+The scripts save predicted beta vectors, ROI score tables, rankings, and top-10 images.
 
 ## Codebase
 
